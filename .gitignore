@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.env
+*.db
+.coverage
+htmlcov/
+
+node_modules/
+dist/
+.vite/
