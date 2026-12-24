@@ -21,7 +21,7 @@ def perform_check(url: str, expected_status: int, timeout: float | None = None) 
     started = time.perf_counter()
     try:
         response = httpx.get(url, timeout=timeout, follow_redirects=True)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:
         elapsed_ms = (time.perf_counter() - started) * 1000
         return CheckOutcome(
             status_code=None,
