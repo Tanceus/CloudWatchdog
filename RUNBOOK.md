@@ -208,14 +208,3 @@ There is no cloud account or production host in this repository. GitHub Actions 
 | `docker-compose.yml` | API, Postgres, Redis, Prometheus, Grafana, dashboard |
 | `requirements.txt` | API dependencies |
 | `requirements-dev.txt` | Test packages |
-
-## 12. 5-Minute Interview Demo
-
-1. Start Docker Desktop, then run `docker compose up -d` in this folder.
-2. Open http://localhost:8088. Show overall status, UP/DOWN counts, and CPU, memory, and disk.
-3. Open Services. The list is live API data. Open a service and click **Run check**.
-4. Open http://localhost:8000/docs and show `POST /services` and `POST /checks/{service_id}`.
-5. Open http://localhost:3000 (`admin` / `admin`) and the CloudWatchdog dashboard for the Prometheus charts.
-6. Show the architecture diagram in `README.md`.
-7. Run `.\.venv\Scripts\python -m pytest` and point at `tests/`.
-8. One design choice to explain: checks are stored in Postgres, Redis only caches the latest status, and Grafana reads Prometheus rather than the API database.
