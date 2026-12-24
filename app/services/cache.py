@@ -11,9 +11,11 @@ from app.config import settings
 
 logger = logging.getLogger("cloudwatchdog.cache")
 
+REDIS_TIMEOUT_SECONDS = 1
+
 
 class StatusCache(Protocol):
-    def get(self, service_id: int) -> dict | None: ...
+    def get_many(self, service_ids: list[int]) -> dict[int, dict]: ...
 
     def set(self, service_id: int, payload: dict) -> None: ...
 
@@ -27,7 +29,11 @@ class MemoryStatusCache:
         self._ttl = ttl_seconds
         self._items: dict[int, tuple[float, dict]] = {}
 
-    def get(self, service_id: int) -> dict | None:
+    def get_many(self, service_ids: list[int]) -> dict[int, dict]:
+        found = {service_id: self._get(service_id) for service_id in service_ids}
+        return {service_id: payload for service_id, payload in found.items() if payload is not None}
+
+    def _get(self, service_id: int) -> dict | None:
         item = self._items.get(service_id)
         if item is None:
             return None
@@ -50,20 +56,25 @@ class MemoryStatusCache:
 class RedisStatusCache:
     def __init__(self, url: str, ttl_seconds: int) -> None:
         self._ttl = ttl_seconds
-        self._client = redis.Redis.from_url(url, decode_responses=True, socket_connect_timeout=2)
+        self._client = redis.Redis.from_url(
+            url,
+            decode_responses=True,
+            socket_connect_timeout=REDIS_TIMEOUT_SECONDS,
+            socket_timeout=REDIS_TIMEOUT_SECONDS,
+        )
 
     def _key(self, service_id: int) -> str:
         return f"service_status:{service_id}"
 
-    def get(self, service_id: int) -> dict | None:
+    def get_many(self, service_ids: list[int]) -> dict[int, dict]:
+        if not service_ids:
+            return {}
         try:
-            raw = self._client.get(self._key(service_id))
+            values = self._client.mget([self._key(service_id) for service_id in service_ids])
         except redis.RedisError:
-            logger.warning("Redis get failed for service %s", service_id, exc_info=True)
-            return None
-        if raw is None:
-            return None
-        return json.loads(raw)
+            logger.warning("Redis get failed for services %s", service_ids, exc_info=True)
+            return {}
+        return {service_id: json.loads(raw) for service_id, raw in zip(service_ids, values) if raw is not None}
 
     def set(self, service_id: int, payload: dict) -> None:
         try:

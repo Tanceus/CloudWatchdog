@@ -7,7 +7,7 @@ from app.models.service import MonitoredService
 from app.schemas.service import ServiceCreate, ServiceRead
 from app.services.cache import get_cache
 from app.services.metrics import SERVICE_UP
-from app.services.status import to_service_read
+from app.services.status import to_service_read, to_service_reads
 
 router = APIRouter(tags=["services"])
 
@@ -39,9 +39,8 @@ def create_service(payload: ServiceCreate, db: Session = Depends(get_db)) -> Ser
 
 @router.get("/services", response_model=list[ServiceRead])
 def list_services(db: Session = Depends(get_db)) -> list[ServiceRead]:
-    cache = get_cache()
     services = db.query(MonitoredService).order_by(MonitoredService.id).all()
-    return [to_service_read(db, service, cache) for service in services]
+    return to_service_reads(db, services, get_cache())
 
 
 @router.get("/services/{service_id}", response_model=ServiceRead)

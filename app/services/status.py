@@ -19,8 +19,7 @@ def uptime_percent(db: Session, service_id: int) -> float | None:
     return round(100.0 * up / total, 2)
 
 
-def latest_status(db: Session, service_id: int, cache: StatusCache) -> ServiceStatus | None:
-    cached = cache.get(service_id)
+def latest_status(db: Session, service_id: int, cached: dict | None) -> ServiceStatus | None:
     if cached is not None:
         return ServiceStatus(**cached, cached=True)
 
@@ -41,8 +40,16 @@ def latest_status(db: Session, service_id: int, cache: StatusCache) -> ServiceSt
     )
 
 
+def to_service_reads(db: Session, services: list[MonitoredService], cache: StatusCache) -> list[ServiceRead]:
+    cached = cache.get_many([service.id for service in services])
+    payloads = []
+    for service in services:
+        payload = ServiceRead.model_validate(service)
+        payload.status = latest_status(db, service.id, cached.get(service.id))
+        payload.uptime_percent = uptime_percent(db, service.id)
+        payloads.append(payload)
+    return payloads
+
+
 def to_service_read(db: Session, service: MonitoredService, cache: StatusCache) -> ServiceRead:
-    payload = ServiceRead.model_validate(service)
-    payload.status = latest_status(db, service.id, cache)
-    payload.uptime_percent = uptime_percent(db, service.id)
-    return payload
+    return to_service_reads(db, [service], cache)[0]
