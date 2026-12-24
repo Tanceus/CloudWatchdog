@@ -1,17 +1,23 @@
 # CloudWatchdog
 
-CloudWatchdog is a small monitoring service. It checks HTTP endpoints, stores the results, caches the latest status, and exposes host and application metrics for Prometheus and Grafana.
+When an HTTP service is slow or down, you need to know what failed, when it failed, and whether the machine running your monitoring is under pressure. CloudWatchdog is a small service that answers those questions. It checks HTTP endpoints on request, stores every result in PostgreSQL, caches the latest status in Redis, logs an alert when a problem starts, and exposes metrics for Prometheus and Grafana.
 
-It is a portfolio project for APIs, PostgreSQL, Redis, Docker, and observability. It is not a full monitoring platform.
+It is not a full monitoring platform. See [Limitations](#limitations).
 
-Setup, run, test, and troubleshooting commands are in [RUNBOOK.md](RUNBOOK.md).
+## Screenshots
+
+![Overview](docs/screenshots/overview.png)
+
+![Services](docs/screenshots/services.png)
+
+![Service detail](docs/screenshots/service-detail.png)
 
 ## Architecture
 
 ```mermaid
 flowchart TD
     UI[React dashboard] --> API[CloudWatchdog API]
-    S[Monitored HTTP service] --> API
+    API -->|checks| S[Monitored HTTP service]
     API --> F[FastAPI]
     F --> PG[(PostgreSQL)]
     F --> RD[(Redis)]
@@ -22,7 +28,7 @@ flowchart TD
 
 The React dashboard reads the existing API for service status, checks, and host usage. Grafana stays the detailed charting tool. The API process is the agent: it probes registered URLs, reads CPU, memory, disk, and process data from where it runs, and writes application metrics. In Docker, CPU and memory describe the Docker host, while process data covers only the API container.
 
-## Monitoring flow
+### Monitoring flow
 
 1. Register a service with `POST /services`.
 2. Run a check with `POST /checks/{service_id}`. The API calls the service URL and records status code, response time, and whether the status matched. Response time runs from the start of the request to the response headers, including any redirects. `CHECK_TIMEOUT_SECONDS` limits the whole check.
@@ -31,11 +37,9 @@ The React dashboard reads the existing API for service status, checks, and host 
 5. Prometheus scrapes `GET /metrics` every 5 seconds.
 6. Grafana reads Prometheus and shows service status, CloudWatchdog's own API latency, health-check failures, CPU, memory, and disk. Latency of monitored services is in the React dashboard.
 7. Each dashboard page refreshes every 10 seconds. Overview reads `/health`, `/services`, and `/checks/{id}`. Services reads `/services`. Service detail reads `/services/{id}` and `/checks/{id}`.
-8. Host thresholds are evaluated whenever `/health` or `/metrics` is served. CPU or memory above 80 percent, or disk above 90 percent, is logged once when the alert starts.
+8. Host thresholds are evaluated whenever `/health` or `/metrics` is served. By default, CPU or memory above 80 percent, or disk above 90 percent, is logged once when the alert starts.
 
-## Dashboard
-
-The UI is a Vite + React app in `frontend/`. It does not invent metrics. Overview, service list, and service detail all call the FastAPI process.
+### Dashboard pages
 
 | Page | What it shows |
 | --- | --- |
@@ -43,25 +47,7 @@ The UI is a Vite + React app in `frontend/`. It does not invent metrics. Overvie
 | Services | Registered endpoints, status, latency, uptime, and a form that calls `POST /services` |
 | Service detail | Current status, response time, recent checks, failures, uptime, and average latency |
 
-With Compose, open http://localhost:8088. For local development, use Node.js 20.19+ or 22.12+ with the API already on port 8000:
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Vite proxies `/api` to `http://localhost:8000`.
-
-![Overview](docs/screenshots/overview.png)
-
-![Services](docs/screenshots/services.png)
-
-![Service detail](docs/screenshots/service-detail.png)
-
-Grafana remains at http://localhost:3000 for time-series charts. The nav link opens it in a new tab.
-
-## API
+### API
 
 Interactive docs are at [http://localhost:8000/docs](http://localhost:8000/docs) after the stack is up.
 
@@ -92,26 +78,7 @@ curl -X POST http://localhost:8000/checks/1
 
 Uptime is the percent of stored checks that matched the expected status code.
 
-## Docker setup
-
-```bash
-docker compose up --build
-```
-
-| Service | URL | Notes |
-| --- | --- | --- |
-| API | http://localhost:8000 | FastAPI |
-| PostgreSQL | `localhost:5432` | user `watchdog`, password `watchdog`, database `watchdog` |
-| Redis | `localhost:6379` | status cache, 60 second TTL |
-| Prometheus | http://localhost:9090 | scrapes `api:8000` |
-| Grafana | http://localhost:3000 | user `admin`, password `admin` |
-| Dashboard | http://localhost:8088 | React UI, proxies `/api` to the API |
-
-Every port is published on `127.0.0.1` only, because the stack uses demo passwords and the API has no login.
-
-Copy `.env.example` to `.env` only if you run the API on the host instead of in Compose. Compose sets the same variables itself.
-
-## Prometheus
+### Metrics
 
 `prometheus/prometheus.yml` scrapes `http://api:8000/metrics` every 5 seconds.
 
@@ -131,7 +98,7 @@ Example query:
 watchdog_service_up
 ```
 
-## Grafana
+### Grafana
 
 Datasource and dashboard files are provisioned on startup:
 
@@ -150,9 +117,40 @@ The dashboard shows:
 
 To import the dashboard by hand, use **Dashboards → New → Import** and upload `grafana/dashboards/cloudwatchdog.json`. The Prometheus datasource UID is `prometheus`.
 
-## Testing
+## Run
 
-Tests use SQLite and an in-memory cache so they do not need Docker.
+You need Docker with Compose v2.
+
+```bash
+docker compose up --build
+```
+
+| Service | URL | Notes |
+| --- | --- | --- |
+| API | http://localhost:8000 | FastAPI |
+| PostgreSQL | `localhost:5432` | user `watchdog`, password `watchdog`, database `watchdog` |
+| Redis | `localhost:6379` | status cache, 60 second TTL |
+| Prometheus | http://localhost:9090 | scrapes `api:8000` |
+| Grafana | http://localhost:3000 | user `admin`, password `admin` |
+| Dashboard | http://localhost:8088 | React UI, proxies `/api` to the API |
+
+Every port is published on `127.0.0.1` only, because the stack uses demo passwords and the API has no login.
+
+Copy `.env.example` to `.env` only if you run the API on the host instead of in Compose. Compose sets the same variables itself.
+
+To work on the dashboard, use Node.js 20.19+ or 22.12+ with the API already on port 8000. Vite serves http://localhost:5173 and proxies `/api` to `http://localhost:8000`.
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+More commands and troubleshooting are in [RUNBOOK.md](RUNBOOK.md).
+
+## Tests
+
+The backend tests use SQLite and an in-memory cache, so they do not need Docker. They need Python 3.12 or newer.
 
 ```powershell
 python -m venv .venv
@@ -160,17 +158,27 @@ python -m venv .venv
 .venv\Scripts\python -m pytest
 ```
 
-On Linux or macOS, call `.venv/bin/python` instead. Runtime packages are in `requirements.txt`. Test-only packages are in `requirements-dev.txt`.
+On Linux or macOS, call `.venv/bin/python` instead.
 
-Frontend production build:
+They cover service create and delete, validation, successful and failed checks, total check timeouts, a Redis server that hangs, the metrics endpoint, threshold alerts, and the Compose port bindings.
+
+There is no frontend test script. The frontend check is a production build:
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run build
 ```
 
-Coverage includes service create and delete, validation, successful and failed health checks, total check timeouts, a Redis server that hangs, the metrics endpoint, threshold alerts, and the Compose port bindings.
+[GitHub Actions](.github/workflows/ci.yml) runs the backend tests, the frontend build, and `docker compose build` on every push and pull request.
+
+## Trade-offs
+
+- **PostgreSQL is the source of truth and Redis is only a cache.** A Redis failure slows requests but loses no results. The cost is one more service to run for a small speed gain.
+- **Checks run inside the request.** `POST /checks/{service_id}` returns the result directly and needs no queue or worker. A slow target holds the request open for up to `CHECK_TIMEOUT_SECONDS`.
+- **Checks read the status and headers, not the body.** Large responses cost nothing, but an error page sent with the expected status counts as up.
+- **Alert state and metrics live in memory.** This keeps the code small. After a restart, counters start at zero and a service that is still down alerts again on its next check.
+- **Tables are created at startup.** There is no migration tool, so changing a table means changing the database by hand.
 
 ## Limitations
 
@@ -180,11 +188,11 @@ Coverage includes service create and delete, validation, successful and failed h
 - The API has no authentication, and it will request any URL it is given, including internal addresses. Do not expose it to an untrusted network.
 - Redis is a cache. If Redis is unavailable, statuses come from PostgreSQL and `/health` returns 503. If its container is stopped, requests can take several seconds because the hostname lookup has no timeout.
 - Counters in `/metrics` reset when the API restarts.
-- Tests do not start PostgreSQL or Redis. Those services are verified with Docker Compose.
+- Neither the tests nor CI start PostgreSQL or Redis. The full stack is only checked by hand with Docker Compose.
+- Checks are deleted only with their service, so the database keeps growing.
+- The dashboard always shows alert limits of 80, 80, and 90 percent, even if the API is configured differently. Its Grafana link always points to `http://localhost:3000`.
+- There is no deployment setup, formatter, linter, or coverage tool.
 
-## Future improvements
+## License
 
-- A small scheduled loop for periodic checks
-- Alert delivery beyond logs
-- Per-target host agents for remote CPU and memory
-- API authentication and retention limits for old checks
+[MIT](LICENSE)
