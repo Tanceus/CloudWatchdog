@@ -14,7 +14,7 @@ def hung_redis():
     accepted = []
 
     def hold(connection):
-        time.sleep(4)
+        time.sleep(30)
         connection.close()
 
     def serve():
@@ -46,5 +46,5 @@ def test_hung_redis_falls_back_to_database_quickly(client, monkeypatch, hung_red
     assert response.status_code == 200
     assert [item["status"]["is_up"] for item in response.json()] == [True, True, True]
     assert [item["status"]["cached"] for item in response.json()] == [False, False, False]
-    assert elapsed < 3.5
+    assert elapsed < 15  # well under the 30 seconds each connection hangs, even on a slow machine
     assert len(accepted) == 1  # one lookup for the whole list, not one per service

@@ -190,7 +190,7 @@ docker compose down -v
 
 Deployment is not currently configured.
 
-There is no cloud account, CI pipeline, or production host in this repository. `docker compose up --build` is the only supported way to run the full stack.
+There is no cloud account or production host in this repository. GitHub Actions runs the backend tests, the frontend build, and `docker compose build` on every push and pull request. It does not deploy anything. `docker compose up --build` is the only supported way to run the full stack.
 
 ## 11. Project structure
 

@@ -29,4 +29,4 @@ In a browser, the Overview, Services, and Service detail pages loaded, and addin
 
 ## Not configured
 
-Deployment is not currently configured. There is no CI, formatter, linter, coverage tool, or migration tool.
+Deployment is not currently configured. GitHub Actions runs CI. There is no formatter, linter, coverage tool, or migration tool.
