@@ -1,10 +1,12 @@
 """Build API responses that include cached status and uptime."""
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models.service import HealthCheck, MonitoredService
 from app.schemas.service import ServiceRead, ServiceStatus
 from app.services.cache import StatusCache
+from app.services.metrics import SERVICE_UP
 
 
 def uptime_percent(db: Session, service_id: int) -> float | None:
@@ -53,3 +55,13 @@ def to_service_reads(db: Session, services: list[MonitoredService], cache: Statu
 
 def to_service_read(db: Session, service: MonitoredService, cache: StatusCache) -> ServiceRead:
     return to_service_reads(db, [service], cache)[0]
+
+
+def restore_status_metrics(db: Session) -> None:
+    """Refill the status gauge from stored checks, because metrics do not survive a restart."""
+    latest_ids = select(func.max(HealthCheck.id)).group_by(HealthCheck.service_id)
+    rows = db.execute(
+        select(MonitoredService.name, HealthCheck.is_up).join(HealthCheck.service).where(HealthCheck.id.in_(latest_ids))
+    )
+    for name, is_up in rows:
+        SERVICE_UP.labels(service=name).set(1 if is_up else 0)

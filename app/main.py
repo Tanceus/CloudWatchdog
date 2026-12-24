@@ -4,10 +4,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 
-from app.database import Base, engine
+from app.database import Base, SessionLocal, engine
 from app.models import service as service_model  # noqa: F401
 from app.routers import checks, health, metrics, services
 from app.services.metrics import REQUEST_COUNT, REQUEST_LATENCY
+from app.services.status import restore_status_metrics
 
 logging.basicConfig(
     level=logging.INFO,
@@ -20,6 +21,8 @@ logger = logging.getLogger("cloudwatchdog")
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
     logger.info("Database tables ready")
+    with SessionLocal() as db:
+        restore_status_metrics(db)
     yield
 
 
