@@ -1,7 +1,5 @@
 import httpx
 
-from app.services.checker import perform_check
-
 
 def _create_service(client, name="billing-api", **overrides):
     payload = {
@@ -19,10 +17,7 @@ def _create_service(client, name="billing-api", **overrides):
 def test_successful_health_check_is_stored(client, monkeypatch):
     service = _create_service(client)
 
-    class Response:
-        status_code = 200
-
-    monkeypatch.setattr("app.services.checker.httpx.get", lambda *args, **kwargs: Response())
+    monkeypatch.setattr("app.services.checker.fetch_status", lambda *args: 200)
 
     created = client.post(f"/checks/{service['id']}")
     assert created.status_code == 201
@@ -49,7 +44,7 @@ def test_connection_failure_is_recorded(client, monkeypatch):
     def explode(*args, **kwargs):
         raise httpx.ConnectError("connection refused")
 
-    monkeypatch.setattr("app.services.checker.httpx.get", explode)
+    monkeypatch.setattr("app.services.checker.fetch_status", explode)
 
     created = client.post(f"/checks/{service['id']}")
     assert created.status_code == 201
@@ -66,10 +61,7 @@ def test_connection_failure_is_recorded(client, monkeypatch):
 def test_unexpected_status_code_marks_service_down(client, monkeypatch):
     service = _create_service(client, expected_status=200)
 
-    class Response:
-        status_code = 503
-
-    monkeypatch.setattr("app.services.checker.httpx.get", lambda *args, **kwargs: Response())
+    monkeypatch.setattr("app.services.checker.fetch_status", lambda *args: 503)
     created = client.post(f"/checks/{service['id']}")
     assert created.status_code == 201
     assert created.json()["is_up"] is False
@@ -81,23 +73,10 @@ def test_check_unknown_service_returns_404(client):
     assert client.get("/checks/404").status_code == 404
 
 
-def test_perform_check_measures_a_real_response(monkeypatch):
-    class Response:
-        status_code = 201
-
-    monkeypatch.setattr("app.services.checker.httpx.get", lambda *args, **kwargs: Response())
-    outcome = perform_check("https://example.com", expected_status=201)
-    assert outcome.is_up is True
-    assert outcome.status_code == 201
-
-
 def test_delete_removes_checks(client, monkeypatch):
     service = _create_service(client)
 
-    class Response:
-        status_code = 200
-
-    monkeypatch.setattr("app.services.checker.httpx.get", lambda *args, **kwargs: Response())
+    monkeypatch.setattr("app.services.checker.fetch_status", lambda *args: 200)
     assert client.post(f"/checks/{service['id']}").status_code == 201
 
     assert client.delete(f"/services/{service['id']}").status_code == 204

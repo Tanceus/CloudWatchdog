@@ -100,7 +100,7 @@ def test_failed_check_increments_failure_metric(client, monkeypatch):
 
         raise httpx.ConnectError("connection refused")
 
-    monkeypatch.setattr("app.services.checker.httpx.get", explode)
+    monkeypatch.setattr("app.services.checker.fetch_status", explode)
     assert client.post(f"/checks/{service_id}").status_code == 201
 
     metrics = client.get("/metrics")
