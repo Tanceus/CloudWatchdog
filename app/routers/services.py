@@ -5,8 +5,9 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.service import MonitoredService
 from app.schemas.service import ServiceCreate, ServiceRead
+from app.services.alerts import forget_service_alerts
 from app.services.cache import get_cache
-from app.services.metrics import SERVICE_UP
+from app.services.metrics import remove_service_metrics
 from app.services.status import to_service_read, to_service_reads
 
 router = APIRouter(tags=["services"])
@@ -52,11 +53,10 @@ def get_service(service_id: int, db: Session = Depends(get_db)) -> ServiceRead:
 @router.delete("/services/{service_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_service(service_id: int, db: Session = Depends(get_db)) -> Response:
     service = _get_service_or_404(db, service_id)
-    get_cache().delete(service.id)
-    try:
-        SERVICE_UP.remove(service.name)
-    except KeyError:
-        pass
+    name = service.name
     db.delete(service)
     db.commit()
+    get_cache().delete(service_id)
+    remove_service_metrics(name)
+    forget_service_alerts(name)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

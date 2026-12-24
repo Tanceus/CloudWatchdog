@@ -4,7 +4,7 @@ import logging
 
 from app.config import settings
 from app.monitoring.system import SystemSnapshot
-from app.services.metrics import ALERTS
+from app.services.metrics import ALERTS, remove_alert_metrics
 
 logger = logging.getLogger("cloudwatchdog.alerts")
 
@@ -13,6 +13,12 @@ _active: dict[str, bool] = {}
 
 def reset_alert_state() -> None:
     _active.clear()
+
+
+def forget_service_alerts(service_name: str) -> None:
+    for alert_type in (f"service_down:{service_name}", f"latency:{service_name}"):
+        _active.pop(alert_type, None)
+        remove_alert_metrics(alert_type)
 
 
 def _signal(alert_type: str, message: str, active: bool) -> None:

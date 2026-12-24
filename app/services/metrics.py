@@ -48,3 +48,21 @@ def update_system_gauges(cpu_percent: float, memory_percent: float, disk_percent
     MEMORY_PERCENT.set(memory_percent)
     DISK_PERCENT.set(disk_percent)
     PROCESS_COUNT.set(process_count)
+
+
+def _remove_series(metric: Counter | Gauge | Histogram, *labels: str) -> None:
+    try:
+        metric.remove(*labels)
+    except KeyError:
+        pass  # the series was never recorded
+
+
+def remove_service_metrics(service_name: str) -> None:
+    for metric in (SERVICE_UP, HEALTH_LATENCY, FAILURES):
+        _remove_series(metric, service_name)
+    for result in ("up", "down"):
+        _remove_series(HEALTH_CHECKS, service_name, result)
+
+
+def remove_alert_metrics(alert_type: str) -> None:
+    _remove_series(ALERTS, alert_type)
