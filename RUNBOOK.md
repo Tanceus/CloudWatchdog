@@ -1,6 +1,6 @@
 # CloudWatchdog runbook
 
-How to run this repository on a machine. Commands below were checked on Windows PowerShell with Python 3.13, Node.js 20.12, and Docker Compose v5.3.1, unless a line says otherwise.
+How to run this repository on a machine. The full stack, tests, and frontend build were last checked on 24 December 2026 on Windows with Python 3.13, Node.js 22.23, and Docker Compose v5.3.1. Notes about a "last check" of individual commands refer to 24 September 2026.
 
 There are no accounts or API keys. PostgreSQL, Redis, and Grafana use the demo credentials in `docker-compose.yml`.
 
@@ -9,7 +9,7 @@ There are no accounts or API keys. PostgreSQL, Redis, and Grafana use the demo c
 | Software | Used here |
 | --- | --- |
 | Python 3.12 or newer | 3.13.0 for tests; the API image is Python 3.12 |
-| Node.js 20 and npm | Node 20.12.2 and npm 10.5.2; the dashboard image uses Node 20 |
+| Node.js 20.19+ or 22.12+, and npm | Node 22.23.2 and npm 10.5.2; the dashboard image uses Node 20 |
 | Docker Desktop with Compose v2 | Docker 29.7.2, Compose v5.3.1 |
 
 Docker Desktop must be running before any `docker compose` command. If `docker info` fails, start Docker Desktop and wait until that command succeeds.
@@ -28,7 +28,7 @@ cd ..
 copy .env.example .env
 ```
 
-`git status` in this working copy returned `fatal: not a git repository`. `git clone` applies after the project is published. `copy .env.example .env` was not run. Compose does not read `.env`. Create `.env` only when you run the API on the host against Postgres and Redis on `localhost`. The venv, `pip install`, and `npm install` were already present and were not repeated in the last check.
+`copy .env.example .env` was not run. `docker-compose.yml` does not use any value from `.env`. Create `.env` only when you run the API on the host against Postgres and Redis on `localhost`. The venv, `pip install`, and `npm install` were already present and were not repeated in the last check.
 
 The API creates tables on startup. There is no migration tool.
 
@@ -164,13 +164,15 @@ The same health and service calls work through the dashboard proxy at `http://lo
 
 **Database unavailable.** `docker compose ps` should show `postgres` healthy. `docker compose logs postgres` shows startup errors. The API waits for `pg_isready` before it starts.
 
-**Redis unavailable.** `docker compose exec redis redis-cli ping` should print `PONG`. If Redis is down, `GET /health` reports redis `error` and HTTP 503. Service rows still live in Postgres. The cache calls log a warning and continue.
+**Redis unavailable.** `docker compose exec redis redis-cli ping` should print `PONG`. If Redis is down, `GET /health` reports redis `error` and HTTP 503. Requests take about 1 second longer if Redis hangs, and several seconds longer if its container is stopped. Service rows still live in Postgres. The cache calls log a warning and continue.
 
 **Dashboard cannot reach the API.** Open `http://localhost:8088/api/health`. A connection error means the `dashboard` service cannot see `api`. Check `docker compose ps` and `docker compose logs dashboard`. For `npm run dev`, the API must be on port 8000 because `frontend/vite.config.js` proxies `/api` there.
 
 **Missing environment variable.** Compose sets `DATABASE_URL` and `REDIS_URL` itself. A host-run API without them uses the defaults in `app/config.py`, which point at `localhost`. Copy `.env.example` to `.env` for that case.
 
 **Dependency install failed.** Recreate the venv with `python -m venv .venv` and run `python -m pip install -r requirements.txt -r requirements-dev.txt`. In `frontend/`, delete `node_modules` and run `npm install` again.
+
+**Another device cannot connect.** Ports are published on `127.0.0.1` on purpose. The stack uses demo passwords and has no login.
 
 ## 9. Shutdown
 
@@ -205,7 +207,7 @@ There is no cloud account, CI pipeline, or production host in this repository. `
 | `grafana/` | Datasource and dashboard files |
 | `docker-compose.yml` | API, Postgres, Redis, Prometheus, Grafana, dashboard |
 | `requirements.txt` | API dependencies |
-| `requirements-dev.txt` | Pytest only |
+| `requirements-dev.txt` | Test packages |
 
 ## 12. 5-Minute Interview Demo
 

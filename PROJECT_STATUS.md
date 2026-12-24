@@ -1,49 +1,32 @@
 # CloudWatchdog project status
 
-Verified on 24 September 2026 in this working copy. Commands that were not executed are called out in [RUNBOOK.md](RUNBOOK.md).
+Verified on 24 December 2026 on Windows, from a fresh clone running in a separate Compose project with different host ports. Commands that were not executed are called out in [RUNBOOK.md](RUNBOOK.md).
 
 ## Tests
 
-`.\.venv\Scripts\python -m pytest` — **18 passed**, one Starlette TestClient deprecation warning.
-
-`.\.venv\Scripts\python -m pytest tests/test_services.py tests/test_checks.py::test_connection_failure_is_recorded` — **7 passed**.
+`.\.venv\Scripts\python -m pytest`: **31 passed** on Python 3.13, with one Starlette TestClient deprecation warning.
 
 There is no frontend test script.
 
-## Frontend build
+## Frontend
 
-`npm run build` in `frontend/` succeeded. Vite wrote `dist/index.html`, CSS, and JS.
+`npm run build` succeeded with Vite 7. `npm audit` reported 0 vulnerabilities.
+
+In a browser, the Overview, Services, and Service detail pages loaded, and adding a service and running a check worked. The Delete button was not clicked.
 
 ## Docker
 
-`docker compose build` succeeded for `cloudwatchdog-api` and `cloudwatchdog-dashboard`.
-
-`docker compose up -d` left every service up:
-
-| Service | Status |
-| --- | --- |
-| api | healthy, port 8000 |
-| postgres | healthy, port 5432 |
-| redis | up, port 6379. `redis-cli ping` returned `PONG` |
-| prometheus | up, port 9090. Target `http://api:8000/metrics` was `up` |
-| grafana | up, port 3000 |
-| dashboard | up, port 8088 |
-
-`docker compose logs --tail 3 api` showed recent HTTP 200 lines. `docker compose down`, `down -v`, `stop`, `restart`, and `pull` were not run.
+`docker compose up --build -d` built both images and started all six services. The API and PostgreSQL reported healthy, and the Prometheus target was `up`.
 
 ## End-to-end
 
-- `GET /health` returned 200, database `ok`, redis `ok`.
-- `GET /services` returned prometheus (up), missing (down), and grafana (up).
-- `POST /services` with the existing name `prometheus` returned 409.
-- `POST /services` created `smoke-check` (201). `POST /checks/6` returned up, HTTP 200, 438.78 ms. `DELETE /services/6` returned 204, then `GET` returned 404.
-- `GET /metrics` included `watchdog_cpu_percent`.
-- `GET http://localhost:8088/` and `GET http://localhost:8088/api/health` both returned 200.
-
-## Repository
-
-`git status` returned `fatal: not a git repository`. No `.env` file is present. Demo passwords live only in `docker-compose.yml` and `.env.example`. No third-party API keys are used.
+- Checks against a healthy service, an unknown host, and an invalid host (`http://a..b/`) all returned 201. The first was up and the other two were down.
+- `watchdog_service_up` kept its values after an API restart.
+- With Redis paused, `GET /services` answered in 1.4 seconds and `GET /health` returned 503.
+- With the Redis container stopped, both took about 8 seconds. See the limitation in [README.md](README.md).
+- Deleting a service removed its series from `/metrics`.
+- Grafana loaded the provisioned dashboard.
 
 ## Not configured
 
-Deployment is not currently configured. There is no formatter, linter, coverage tool, or migration tool.
+Deployment is not currently configured. There is no CI, formatter, linter, coverage tool, or migration tool.

@@ -20,17 +20,17 @@ flowchart TD
     PR --> GR[Grafana]
 ```
 
-The React dashboard reads the existing API for service status, checks, and host usage. Grafana stays the detailed charting tool. The API process is the agent: it probes registered URLs, reads CPU, memory, disk, and process data from the machine it runs on, and writes application metrics.
+The React dashboard reads the existing API for service status, checks, and host usage. Grafana stays the detailed charting tool. The API process is the agent: it probes registered URLs, reads CPU, memory, disk, and process data from where it runs, and writes application metrics. In Docker, CPU and memory describe the Docker host, while process data covers only the API container.
 
 ## Monitoring flow
 
 1. Register a service with `POST /services`.
-2. Run a check with `POST /checks/{service_id}`. The API calls the service URL and records status code, response time, and whether the status matched.
+2. Run a check with `POST /checks/{service_id}`. The API calls the service URL and records status code, response time, and whether the status matched. Response time runs from the start of the request to the response headers, including any redirects. `CHECK_TIMEOUT_SECONDS` limits the whole check.
 3. The check is stored in PostgreSQL. The latest status is cached in Redis.
-4. If the service is down, or latency is over its threshold, CloudWatchdog logs an `ALERT` line.
+4. If the service is down, or latency is over its threshold, CloudWatchdog logs an `ALERT` line when the problem starts. It does not repeat the line until the service has recovered and failed again.
 5. Prometheus scrapes `GET /metrics` every 5 seconds.
-6. Grafana reads Prometheus and shows service status, latency, failures, CPU, memory, and disk.
-7. The dashboard polls `GET /health`, `GET /services`, and `GET /checks/{id}` every 10 seconds.
+6. Grafana reads Prometheus and shows service status, CloudWatchdog's own API latency, health-check failures, CPU, memory, and disk. Latency of monitored services is in the React dashboard.
+7. Each dashboard page refreshes every 10 seconds. Overview reads `/health`, `/services`, and `/checks/{id}`. Services reads `/services`. Service detail reads `/services/{id}` and `/checks/{id}`.
 8. Host thresholds are evaluated whenever `/health` or `/metrics` is served. CPU or memory above 80 percent, or disk above 90 percent, is logged once when the alert starts.
 
 ## Dashboard
@@ -43,7 +43,7 @@ The UI is a Vite + React app in `frontend/`. It does not invent metrics. Overvie
 | Services | Registered endpoints, status, latency, uptime, and a form that calls `POST /services` |
 | Service detail | Current status, response time, recent checks, failures, uptime, and average latency |
 
-With Compose, open http://localhost:8088. For local development, with the API already on port 8000:
+With Compose, open http://localhost:8088. For local development, use Node.js 20.19+ or 22.12+ with the API already on port 8000:
 
 ```bash
 cd frontend
@@ -107,6 +107,8 @@ docker compose up --build
 | Grafana | http://localhost:3000 | user `admin`, password `admin` |
 | Dashboard | http://localhost:8088 | React UI, proxies `/api` to the API |
 
+Every port is published on `127.0.0.1` only, because the stack uses demo passwords and the API has no login.
+
 Copy `.env.example` to `.env` only if you run the API on the host instead of in Compose. Compose sets the same variables itself.
 
 ## Prometheus
@@ -117,7 +119,7 @@ Metrics include:
 
 - `watchdog_http_requests_total` and `watchdog_http_request_duration_seconds`
 - `watchdog_health_checks_total`, `watchdog_health_check_duration_seconds`, `watchdog_failures_total`
-- `watchdog_service_up`
+- `watchdog_service_up`, restored from the latest stored check when the API starts
 - `watchdog_cpu_percent`, `watchdog_memory_percent`, `watchdog_disk_percent`, `watchdog_process_count`
 - `watchdog_alerts_total`
 
@@ -152,13 +154,13 @@ To import the dashboard by hand, use **Dashboards → New → Import** and uploa
 
 Tests use SQLite and an in-memory cache so they do not need Docker.
 
-```bash
+```powershell
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt -r requirements-dev.txt
 .venv\Scripts\python -m pytest
 ```
 
-On Linux or macOS, call `.venv/bin/python` instead. Runtime packages are in `requirements.txt`. Pytest is only in `requirements-dev.txt`.
+On Linux or macOS, call `.venv/bin/python` instead. Runtime packages are in `requirements.txt`. Test-only packages are in `requirements-dev.txt`.
 
 Frontend production build:
 
@@ -168,15 +170,16 @@ npm install
 npm run build
 ```
 
-Coverage includes service create and delete, validation, successful and failed health checks, the metrics endpoint, and threshold alerts.
+Coverage includes service create and delete, validation, successful and failed health checks, total check timeouts, a Redis server that hangs, the metrics endpoint, threshold alerts, and the Compose port bindings.
 
 ## Limitations
 
 - Checks run only when `POST /checks/{service_id}` is called. There is no scheduler.
-- CPU, memory, disk, and process metrics describe the API host, not each monitored service.
+- CPU, memory, disk, and process metrics describe where the API runs, not each monitored service.
 - Alerts are log lines. There is no email, Slack, or paging.
-- The API has no authentication.
-- Redis is a cache. PostgreSQL remains the source of truth if Redis is unavailable.
+- The API has no authentication, and it will request any URL it is given, including internal addresses. Do not expose it to an untrusted network.
+- Redis is a cache. If Redis is unavailable, statuses come from PostgreSQL and `/health` returns 503. If its container is stopped, requests can take several seconds because the hostname lookup has no timeout.
+- Counters in `/metrics` reset when the API restarts.
 - Tests do not start PostgreSQL or Redis. Those services are verified with Docker Compose.
 
 ## Future improvements
