@@ -2,6 +2,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import httpx
 import pytest
 
 from app.services.checker import perform_check
@@ -79,3 +80,15 @@ def test_slow_body_does_not_hold_up_the_check(server_url):
     outcome = perform_check(f"{server_url}/slow-body", expected_status=200, timeout=4)
     assert outcome.is_up is True
     assert outcome.response_time_ms < 4000
+
+
+def test_latency_excludes_client_setup(server_url, monkeypatch):
+    class SlowToBuildClient(httpx.AsyncClient):
+        def __init__(self, *args, **kwargs):
+            time.sleep(1.5)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr("app.services.checker.httpx.AsyncClient", SlowToBuildClient)
+    outcome = perform_check(f"{server_url}/", expected_status=200, timeout=5)
+    assert outcome.is_up is True
+    assert outcome.response_time_ms < 1000
