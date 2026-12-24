@@ -1,6 +1,7 @@
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -19,7 +20,7 @@ class _Handler(BaseHTTPRequestHandler):
                 self._drip(b"X-Drip: 1\r\n")
             elif self.path == "/slow-body":
                 self.send_response(200)
-                self.send_header("Content-Length", "10")
+                self.send_header("Content-Length", "60")
                 self.end_headers()
                 self._drip(b"x")
             elif self.path == "/redirect":
@@ -34,7 +35,7 @@ class _Handler(BaseHTTPRequestHandler):
             pass  # the checker hung up, which is what the slow cases expect
 
     def _drip(self, chunk):
-        for _ in range(10):
+        for _ in range(60):
             self.wfile.write(chunk)
             self.wfile.flush()
             time.sleep(0.5)
@@ -77,18 +78,23 @@ def test_timeout_limits_the_whole_check(server_url):
 
 
 def test_slow_body_does_not_hold_up_the_check(server_url):
-    outcome = perform_check(f"{server_url}/slow-body", expected_status=200, timeout=4)
-    assert outcome.is_up is True
-    assert outcome.response_time_ms < 4000
+    outcome = perform_check(f"{server_url}/slow-body", expected_status=200, timeout=10)
+    assert outcome.is_up is True  # reading the 30 second body would time out
 
 
 def test_latency_excludes_client_setup(server_url, monkeypatch):
+    # Setup moves a fake clock forward, so the result does not depend on machine speed.
+    setup_seconds = 0
+
     class SlowToBuildClient(httpx.AsyncClient):
         def __init__(self, *args, **kwargs):
-            time.sleep(1.5)
+            nonlocal setup_seconds
+            setup_seconds = 1000
             super().__init__(*args, **kwargs)
 
+    clock = SimpleNamespace(perf_counter=lambda: time.perf_counter() + setup_seconds)
+    monkeypatch.setattr("app.services.checker.time", clock)
     monkeypatch.setattr("app.services.checker.httpx.AsyncClient", SlowToBuildClient)
-    outcome = perform_check(f"{server_url}/", expected_status=200, timeout=5)
+    outcome = perform_check(f"{server_url}/", expected_status=200, timeout=30)
     assert outcome.is_up is True
-    assert outcome.response_time_ms < 1000
+    assert outcome.response_time_ms < 1000 * 1000
